@@ -1,0 +1,1117 @@
+import React, { useEffect, useMemo, useRef, useState, createContext, useContext } from "react";
+import { BrowserRouter, Routes, Route, NavLink, useNavigate } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  BarChart, Bar, Legend, AreaChart, Area
+} from "recharts";
+import { Calendar as CalendarIcon, Timer as TimerIcon, Flame, Trophy, Settings, BarChart2, Dumbbell, Home, BookOpenText, ChevronRight, Star, Search, Filter, Play, Pause, RotateCcw, Crown, Bell, Heart, Gift, Shield, ArrowRight, CheckCircle2, Users, Circle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Slider } from "@/components/ui/slider";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+
+/*************************************************
+ * LIONFIT — REACT WEB APP (MULTI-ONGLETS)
+ * Thème Lion (noir/doré), Tailwind + shadcn/ui + Recharts + Framer Motion
+ * Persistance locale via localStorage
+ *************************************************/
+
+/************** Utils & Persistance **************/
+const storage = {
+  get: (key, fallback) => {
+    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+  },
+  set: (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+};
+
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+/***************** Data Models *******************/
+const defaultProfile = {
+  name: "Invité",
+  age: 25,
+  weightKg: 70,
+  heightCm: 170,
+  sex: "Homme",
+  level: "Intermédiaire",
+  goal: "Hypertrophie",
+  premium: true,
+};
+
+const levels = ["Débutant", "Intermédiaire", "Avancé"];
+const goals = ["Force", "Endurance", "Perte de poids", "Hypertrophie"];
+const equipmentOptions = ["Sans matériel", "Haltères", "Barre", "Machines", "Kettlebell", "Poids du corps", "Corde"];
+
+/**************** Exercise Library ***************/
+// Génération programmatique à partir de ta liste exhaustive pour limiter le code verbeux
+const buildExercise = (name, group, subgroup, equipment, difficulty = "Intermédiaire", baseMin = 6) => ({
+  id: uid(),
+  name,
+  group,
+  subgroup,
+  equipment,
+  difficulty,
+  durationMin: baseMin, // recommandé
+  caloriesPerMin: 6 + (difficulty === "Avancé" ? 4 : difficulty === "Intermédiaire" ? 2 : 0),
+  media: `https://dummyimage.com/640x360/111/fff&text=${encodeURIComponent(name)}`,
+  tips: [
+    "Dos droit, gainage actif.",
+    "Contrôle de la phase excentrique.",
+    "Respiration: souffle à l'effort.",
+  ],
+});
+
+const EXERCISES = (() => {
+  const list = [];
+  // DOS — Grand Dorsal
+  [
+    ["Tractions (prises larges)", "Poids du corps"],
+    ["Tractions en pronation", "Poids du corps"],
+    ["Tirage vertical inversé", "Poids du corps"],
+    ["Rowing haltère à un bras", "Haltères"],
+    ["Pull-over", "Haltères"],
+    ["Tirage vertical barre large", "Barre"],
+    ["Tirage vertical barre serrée", "Barre"],
+    ["Tirage vertical derrière la nuque", "Barre"],
+    ["Tirage horizontal", "Machines"],
+    ["Tirage vertical machine", "Machines"],
+    ["Tirage vertical prise serrée", "Machines"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Dos", "Grand Dorsal", e)));
+  // DOS — Trapèzes & Rhomboïdes
+  [
+    ["Rowing inversé", "Poids du corps"],
+    ["Rowing haltères", "Haltères"],
+    ["Shrugs", "Haltères"],
+    ["Rowing barre", "Barre"],
+    ["Soulevé de terre", "Barre", "Avancé"],
+    ["Tirage horizontal prise serrée", "Machines"],
+    ["Rowing T-Bar", "Machines"],
+  ].forEach(([n, e, d]) => list.push(buildExercise(n, "Dos", "Trapèzes & Rhomboïdes", e, d)));
+  // DOS — Lombaires
+  [
+    ["Superman", "Poids du corps"],
+    ["Extension du dos", "Poids du corps"],
+    ["Soulevé de terre", "Barre", "Avancé"],
+    ["Soulevé de terre roumain", "Barre", "Intermédiaire"],
+    ["Extension du dos à la chaise romaine", "Machines"],
+  ].forEach(([n, e, d]) => list.push(buildExercise(n, "Dos", "Lombaires", e, d)));
+
+  // PECTORAUX — Faisceaux
+  [
+    ["Pompes (normales)", "Poids du corps"],
+    ["Pompes larges", "Poids du corps"],
+    ["Pompes serrées", "Poids du corps"],
+    ["Pompes inclinées", "Poids du corps"],
+    ["Pompes déclinées", "Poids du corps"],
+    ["Développé couché haltères (normal)", "Haltères"],
+    ["Développé couché haltères (incliné)", "Haltères"],
+    ["Développé couché haltères (décliné)", "Haltères"],
+    ["Écarté couché haltères", "Haltères"],
+    ["Développé couché barre (normal)", "Barre"],
+    ["Développé couché barre (incliné)", "Barre"],
+    ["Développé pectoraux machine", "Machines"],
+    ["Écarté machine (pec deck)", "Machines"],
+    ["Crossover aux poulies", "Machines"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Pectoraux", "Faisceaux", e)));
+
+  // JAMBES — Quadriceps
+  [
+    ["Squats", "Poids du corps"],
+    ["Fentes", "Poids du corps"],
+    ["Fentes bulgares", "Poids du corps", "Intermédiaire"],
+    ["Squat sumo", "Poids du corps"],
+    ["Goblet squat", "Haltères"],
+    ["Fentes avec haltères", "Haltères"],
+    ["Squat (barre)", "Barre", "Intermédiaire"],
+    ["Fentes à la barre", "Barre"],
+    ["Leg press", "Machines"],
+    ["Hack squat", "Machines"],
+    ["Leg extension", "Machines"],
+  ].forEach(([n, e, d]) => list.push(buildExercise(n, "Jambes", "Quadriceps", e, d)));
+
+  // JAMBES — Fessiers
+  [
+    ["Glute bridge", "Poids du corps"],
+    ["Donkey kicks", "Poids du corps"],
+    ["Squats", "Poids du corps"],
+    ["Hip thrust avec haltère", "Haltères"],
+    ["Romanian deadlift (haltères)", "Haltères"],
+    ["Hip thrust (barre)", "Barre"],
+    ["Squat (barre)", "Barre"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Jambes", "Fessiers", e)));
+
+  // JAMBES — Ischios
+  [
+    ["Nordic hamstring curl", "Poids du corps", "Avancé"],
+    ["Romanian deadlift (haltères)", "Haltères", "Intermédiaire"],
+    ["Soulevé de terre jambes tendues (haltères)", "Haltères", "Intermédiaire"],
+    ["Soulevé de terre", "Barre", "Avancé"],
+    ["Soulevé de terre roumain", "Barre", "Intermédiaire"],
+    ["Leg curl", "Machines"],
+    ["Good morning machine", "Machines"],
+  ].forEach(([n, e, d]) => list.push(buildExercise(n, "Jambes", "Ischio-jambiers", e, d)));
+
+  // EPAULES
+  [
+    ["Développé militaire (haltères)", "Haltères"],
+    ["Élévations frontales", "Haltères"],
+    ["Développé militaire (barre)", "Barre"],
+    ["Développé devant", "Barre"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Épaules", "Deltoïde antérieur", e)));
+
+  [
+    ["Élévations latérales", "Haltères"],
+    ["Élévations latérales machine", "Machines"],
+    ["Tirage à la poulie (latéral)", "Machines"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Épaules", "Deltoïde médian", e)));
+
+  [
+    ["Face pulls (haltères/poulie)", "Haltères"],
+    ["Élévations arrières", "Haltères"],
+    ["Reverse pec deck", "Machines"],
+    ["Tirage à la poulie (arrière)", "Machines"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Épaules", "Deltoïde postérieur", e)));
+
+  // BRAS — Biceps
+  [
+    ["Curl haltères (assis)", "Haltères"],
+    ["Curl haltères (debout)", "Haltères"],
+    ["Curl concentration", "Haltères"],
+    ["Curl marteau", "Haltères"],
+    ["Curl barre", "Barre"],
+    ["Curl prise inversée (barre)", "Barre"],
+    ["Curl machine", "Machines"],
+    ["Curl à la poulie basse", "Machines"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Bras", "Biceps", e)));
+
+  // BRAS — Triceps
+  [
+    ["Dips", "Poids du corps"],
+    ["Pompes prises serrées", "Poids du corps"],
+    ["Kickback", "Haltères"],
+    ["Développé couché prise serrée (haltères)", "Haltères"],
+    ["Barre au front", "Barre"],
+    ["Développé couché prise serrée (barre)", "Barre"],
+    ["Extension triceps à la poulie haute", "Machines"],
+    ["Dips machine", "Machines"],
+  ].forEach(([n, e]) => list.push(buildExercise(n, "Bras", "Triceps", e)));
+
+  // CARDIO & HIIT
+  [
+    "Burpees",
+    "Jumping Jacks",
+    "Mountain Climbers",
+    "Squats sautés",
+    "Fentes sautées",
+    "Montées de genoux",
+    "Planche commando",
+    "Skater Hops",
+    "Corde à sauter",
+  ].forEach(n => list.push(buildExercise(n, "Cardio & HIIT", "HIIT", n === "Corde à sauter" ? "Intermédiaire" : "Débutant", 4)));
+
+  return list;
+})();
+
+/***************** App State Context *************/
+const AppContext = createContext(null);
+const useApp = () => useContext(AppContext);
+
+const defaultState = {
+  profile: storage.get("lf_profile", defaultProfile),
+  favorites: storage.get("lf_favorites", []), // array of exercise IDs
+  customWorkouts: storage.get("lf_customWorkouts", []), // [{id,name,blocks:[{exerciseId,workMin,restSec,rounds}]}]
+  sessions: storage.get("lf_sessions", []), // history sessions
+  calendar: storage.get("lf_calendar", {}), // { '2025-08-19': [{workoutId or plan object}] }
+  stats: storage.get("lf_stats", { weight: [], caloriesByDay: {} }),
+  settings: storage.get("lf_settings", { reminders: true, theme: "lion", autoSave: true }),
+};
+
+function AppProvider({ children }) {
+  const [state, setState] = useState(defaultState);
+
+  useEffect(() => { storage.set("lf_profile", state.profile); }, [state.profile]);
+  useEffect(() => { storage.set("lf_favorites", state.favorites); }, [state.favorites]);
+  useEffect(() => { storage.set("lf_customWorkouts", state.customWorkouts); }, [state.customWorkouts]);
+  useEffect(() => { storage.set("lf_sessions", state.sessions); }, [state.sessions]);
+  useEffect(() => { storage.set("lf_calendar", state.calendar); }, [state.calendar]);
+  useEffect(() => { storage.set("lf_stats", state.stats); }, [state.stats]);
+  useEffect(() => { storage.set("lf_settings", state.settings); }, [state.settings]);
+
+  const value = useMemo(() => ({ state, setState }), [state]);
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+/********************** Helpers ******************/
+const bmi = (wKg, hCm) => {
+  const m = hCm / 100;
+  return +(wKg / (m * m)).toFixed(1);
+};
+
+const formatDate = (d = new Date()) => d.toISOString().slice(0, 10);
+
+const caloriesForExercise = (ex, minutes) => Math.round(ex.caloriesPerMin * (minutes || ex.durationMin));
+
+const generateAutoWorkout = (profile, filters = {}) => {
+  const { goal = profile.goal, level = profile.level, equipment = [] } = filters;
+  const pick = (predicate, max) => {
+    const pool = EXERCISES.filter(predicate);
+    const shuffled = pool.sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, max);
+  };
+  const eqSet = new Set(equipment.length ? equipment : equipmentOptions);
+  // règle simple par objectif
+  const goalMap = {
+    "Force": { blocks: 5, workMin: 3, restSec: 90 },
+    "Endurance": { blocks: 8, workMin: 2, restSec: 30 },
+    "Perte de poids": { blocks: 10, workMin: 1.5, restSec: 20 },
+    "Hypertrophie": { blocks: 6, workMin: 2.5, restSec: 60 },
+  }[goal] || { blocks: 6, workMin: 2.5, restSec: 60 };
+
+  const difficultyMap = { "Débutant": 1, "Intermédiaire": 2, "Avancé": 3 };
+  const targetDiff = difficultyMap[level] || 2;
+
+  const selected = pick(ex => eqSet.has(ex.equipment) && (difficultyMap[ex.difficulty] <= targetDiff + 1), goalMap.blocks);
+  const blocks = selected.map(ex => ({ id: uid(), exerciseId: ex.id, workMin: goalMap.workMin, restSec: goalMap.restSec, rounds: level === "Avancé" ? 4 : level === "Intermédiaire" ? 3 : 2 }));
+
+  return { id: uid(), name: `${goal} — ${level}`, createdAt: new Date().toISOString(), blocks };
+};
+
+/********************** Layout *******************/
+function Shell({ children }) {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-black via-zinc-900 to-black text-zinc-100">
+      <header className="sticky top-0 z-40 backdrop-blur bg-black/60 border-b border-zinc-800">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center">
+            <span className="text-2xl">🦁</span>
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">LionFit</h1>
+            <p className="text-xs text-zinc-400 -mt-1">Deviens la meilleure version de toi-même</p>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <NavLink to="/" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><Home className="inline w-4 h-4 mr-1"/>Accueil</NavLink>
+            <NavLink to="/workouts" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><Dumbbell className="inline w-4 h-4 mr-1"/>Séances</NavLink>
+            <NavLink to="/library" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><BookOpenText className="inline w-4 h-4 mr-1"/>Exercices</NavLink>
+            <NavLink to="/stats" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><BarChart2 className="inline w-4 h-4 mr-1"/>Progression</NavLink>
+            <NavLink to="/calendar" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><CalendarIcon className="inline w-4 h-4 mr-1"/>Calendrier</NavLink>
+            <NavLink to="/challenges" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><Trophy className="inline w-4 h-4 mr-1"/>Challenges</NavLink>
+            <NavLink to="/nutrition" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><Heart className="inline w-4 h-4 mr-1"/>Nutrition</NavLink>
+            <NavLink to="/profile" className={({isActive})=>`px-3 py-1.5 rounded-full text-sm ${isActive?"bg-yellow-500 text-black":"hover:bg-zinc-800"}`}><Settings className="inline w-4 h-4 mr-1"/>Profil</NavLink>
+          </div>
+        </div>
+      </header>
+      <main className="max-w-7xl mx-auto p-4">
+        {children}
+      </main>
+    </div>
+  );
+}
+
+/******************** Dashboard ******************/
+function Dashboard() {
+  const { state } = useApp();
+  const { profile, sessions, stats } = state;
+
+  // IMC & résumé
+  const imc = bmi(profile.weightKg, profile.heightCm);
+
+  // Préparer données graphiques hebdo/mensuel
+  const today = new Date();
+  const getWeekStart = (d) => { const x = new Date(d); const day = x.getDay(); const diff = (day===0?6:day-1); x.setDate(x.getDate()-diff); return x; };
+  const weekStart = getWeekStart(today);
+  const last7 = [...Array(7)].map((_,i)=>{ const d = new Date(weekStart); d.setDate(d.getDate()+i); const k = d.toISOString().slice(0,10); return { day: d.toLocaleDateString(undefined,{weekday:'short'}), calories: stats.caloriesByDay?.[k]||0 }; });
+
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const daysInMonth = new Date(today.getFullYear(), today.getMonth()+1, 0).getDate();
+  const monthData = [...Array(daysInMonth)].map((_,i)=>{ const d = new Date(monthStart); d.setDate(i+1); const k = d.toISOString().slice(0,10); return { d: i+1, calories: stats.caloriesByDay?.[k]||0 }; });
+
+  const thisWeekSessions = sessions.filter(s => {
+    const d = new Date(s.date);
+    return d >= weekStart && d <= today;
+  });
+
+  const todayKey = formatDate(today);
+  const todaySessions = sessions.filter(s => s.date.slice(0,10) === todayKey);
+  const todayCalories = todaySessions.reduce((a,b)=>a+(b.totalCalories||0),0);
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <Card className="bg-zinc-900/50 border-zinc-800 lg:col-span-2">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Flame className="w-5 h-5 text-yellow-500"/> Progression hebdomadaire</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={last7}>
+                <defs>
+                  <linearGradient id="cal" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#eab308" stopOpacity={0.6}/>
+                    <stop offset="95%" stopColor="#eab308" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#27272a"/>
+                <XAxis dataKey="day" stroke="#a1a1aa"/>
+                <YAxis stroke="#a1a1aa"/>
+                <Tooltip contentStyle={{background:'#18181b', border:'1px solid #3f3f46', color:'#fff'}}/>
+                <Area type="monotone" dataKey="calories" stroke="#eab308" fill="url(#cal)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="bg-zinc-900/50 border-zinc-800">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Crown className="w-5 h-5 text-yellow-500"/> Profil</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-2 text-sm">
+            <div className="flex items-center justify-between"><span>Nom</span><span className="font-medium">{profile.name}</span></div>
+            <div className="flex items-center justify-between"><span>Âge</span><span className="font-medium">{profile.age} ans</span></div>
+            <div className="flex items-center justify-between"><span>Poids</span><span className="font-medium">{profile.weightKg} kg</span></div>
+            <div className="flex items-center justify-between"><span>Taille</span><span className="font-medium">{profile.heightCm} cm</span></div>
+            <div className="flex items-center justify-between"><span>IMC</span><span className="font-medium">{imc}</span></div>
+            <div className="flex items-center justify-between"><span>Objectif</span><span className="font-medium">{profile.goal}</span></div>
+            <div className="flex items-center justify-between"><span>Niveau</span><span className="font-medium">{profile.level}</span></div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="bg-zinc-900/50 border-zinc-800 lg:col-span-2">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><BarChart2 className="w-5 h-5 text-yellow-500"/> Progression mensuelle</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={monthData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#27272a"/>
+                <XAxis dataKey="d" stroke="#a1a1aa"/>
+                <YAxis stroke="#a1a1aa"/>
+                <Tooltip contentStyle={{background:'#18181b', border:'1px solid #3f3f46', color:'#fff'}}/>
+                <Bar dataKey="calories" fill="#eab308"/>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="bg-zinc-900/50 border-zinc-800">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><TimerIcon className="w-5 h-5 text-yellow-500"/> Aujourd'hui</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="text-sm space-y-2">
+            <div className="flex items-center justify-between"><span>Calories brûlées</span><span className="font-semibold text-yellow-400">{todayCalories} kcal</span></div>
+            <div className="space-y-2">
+              {todaySessions.length === 0 && (<p className="text-zinc-400">Aucune séance aujourd'hui.</p>)}
+              {todaySessions.map(s => (
+                <div key={s.id} className="p-3 rounded-xl bg-zinc-800/60">
+                  <div className="flex items-center justify-between text-sm"><span className="font-medium">{s.name}</span><span>{Math.round(s.totalMinutes)} min</span></div>
+                  <div className="text-xs text-zinc-400">{s.blocks.length} exos • {s.totalCalories} kcal</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/********************* Library *******************/
+function Library() {
+  const { state, setState } = useApp();
+  const [q, setQ] = useState("");
+  const [group, setGroup] = useState("Tous");
+  const [equipment, setEquipment] = useState("Tous");
+  const groups = ["Tous", ...Array.from(new Set(EXERCISES.map(e=>e.group)))];
+
+  const filtered = EXERCISES.filter(e =>
+    (group === "Tous" || e.group === group) &&
+    (equipment === "Tous" || e.equipment === equipment) &&
+    (q === "" || e.name.toLowerCase().includes(q.toLowerCase()))
+  );
+
+  const toggleFav = (id) => {
+    setState(s => ({...s, favorites: s.favorites.includes(id) ? s.favorites.filter(x=>x!==id) : [...s.favorites, id]}));
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-2 top-2.5 text-zinc-400"/>
+          <Input className="pl-8 bg-zinc-900 border-zinc-800" placeholder="Rechercher un exercice" value={q} onChange={e=>setQ(e.target.value)} />
+        </div>
+        <Select value={group} onValueChange={setGroup}>
+          <SelectTrigger className="w-56 bg-zinc-900 border-zinc-800">
+            <SelectValue placeholder="Groupe" />
+          </SelectTrigger>
+          <SelectContent>
+            {groups.map(g=> (<SelectItem key={g} value={g}>{g}</SelectItem>))}
+          </SelectContent>
+        </Select>
+        <Select value={equipment} onValueChange={setEquipment}>
+          <SelectTrigger className="w-56 bg-zinc-900 border-zinc-800">
+            <SelectValue placeholder="Matériel" />
+          </SelectTrigger>
+          <SelectContent>
+            {(["Tous", ...equipmentOptions]).map(m=> (<SelectItem key={m} value={m}>{m}</SelectItem>))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filtered.map(ex => (
+          <Card key={ex.id} className="bg-zinc-900/60 border-zinc-800 overflow-hidden">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center justify-between">
+                <span>{ex.name}</span>
+                <button onClick={()=>toggleFav(ex.id)} className={`p-1 rounded-full ${state.favorites.includes(ex.id)?"text-yellow-400":"text-zinc-400 hover:text-zinc-200"}`} title="Ajouter aux favoris">
+                  <Star className="w-5 h-5"/>
+                </button>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="aspect-video rounded-xl overflow-hidden bg-zinc-800">
+                <img src={ex.media} alt={ex.name} className="w-full h-full object-cover"/>
+              </div>
+              <div className="mt-3 text-sm grid grid-cols-2 gap-2">
+                <Info label="Groupe" value={ex.group}/>
+                <Info label="Sous-groupe" value={ex.subgroup}/>
+                <Info label="Matériel" value={ex.equipment}/>
+                <Info label="Difficulté" value={ex.difficulty}/>
+                <Info label="Durée reco" value={`${ex.durationMin} min`}/>
+                <Info label="Calories / min" value={`${ex.caloriesPerMin}`}/>
+              </div>
+              <div className="mt-3 text-xs text-zinc-400">
+                <ul className="list-disc pl-5 space-y-1">
+                  {ex.tips.map((t,i)=>(<li key={i}>{t}</li>))}
+                </ul>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const Info = ({label, value}) => (
+  <div className="bg-zinc-800/60 rounded-lg p-2"><span className="text-zinc-400">{label}</span><div className="font-medium">{value}</div></div>
+);
+
+/********************* Workouts ******************/
+function Workouts() {
+  const { state, setState } = useApp();
+  const [equipment, setEquipment] = useState([]);
+  const [auto, setAuto] = useState(null);
+  const [durationTarget, setDurationTarget] = useState(40); // minutes totales cible
+
+  useEffect(()=>{
+    setAuto(generateAutoWorkout(state.profile, { equipment }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.profile.goal, state.profile.level, JSON.stringify(equipment)]);
+
+  const startSession = (workout) => {
+    setState(s => ({...s, sessions: [...s.sessions, { id: uid(), name: workout.name, date: new Date().toISOString(), blocks: workout.blocks, totalMinutes: 0, totalCalories: 0 }]}));
+  };
+
+  return (
+    <div className="grid lg:grid-cols-3 gap-4">
+      <div className="lg:col-span-2 space-y-4">
+        <Card className="bg-zinc-900/60 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Dumbbell className="w-5 h-5 text-yellow-500"/> Séance auto — {state.profile.goal} ({state.profile.level})</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value="" onValueChange={(v)=>setEquipment(arr=>[...new Set([...arr, v])])}>
+                <SelectTrigger className="w-56 bg-zinc-900 border-zinc-800"><SelectValue placeholder="Ajouter matériel"/></SelectTrigger>
+                <SelectContent>
+                  {equipmentOptions.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <div className="flex items-center gap-2 text-xs">
+                {equipment.map(m => (
+                  <span key={m} className="px-2 py-1 rounded-full bg-zinc-800 border border-zinc-700 flex items-center gap-1">{m}
+                    <button onClick={()=>setEquipment(eq=>eq.filter(x=>x!==m))} className="hover:text-red-400">×</button>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="text-sm mb-1">Durée cible: {durationTarget} min</div>
+              <Slider value={[durationTarget]} onValueChange={v=>setDurationTarget(v[0])} min={10} max={90} step={5} />
+            </div>
+            {auto && (
+              <div className="space-y-2">
+                {auto.blocks.map((b, i) => {
+                  const ex = EXERCISES.find(e => e.id === b.exerciseId);
+                  return (
+                    <div key={b.id} className="p-3 rounded-xl bg-zinc-800/60 flex items-center gap-3">
+                      <img src={ex.media} alt={ex.name} className="w-20 h-12 rounded-lg object-cover"/>
+                      <div className="flex-1">
+                        <div className="font-medium">{i+1}. {ex.name}</div>
+                        <div className="text-xs text-zinc-400">{b.rounds} rounds • {b.workMin} min travail • {b.restSec}s repos</div>
+                      </div>
+                      <div className="text-sm font-semibold">~{caloriesForExercise(ex, b.workMin*b.rounds)} kcal</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="flex gap-2">
+              {auto && <Button className="bg-yellow-500 text-black hover:bg-yellow-400" onClick={()=>startSession(auto)}><Play className="w-4 h-4 mr-1"/> Démarrer</Button>}
+              <Button variant="outline" className="border-zinc-700" onClick={()=>setAuto(generateAutoWorkout(state.profile,{equipment}))}><RotateCcw className="w-4 h-4 mr-1"/> Régénérer</Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <ActiveSession />
+      </div>
+
+      <div className="space-y-4">
+        <CreateCustomWorkout />
+        <MyCustomWorkouts />
+      </div>
+    </div>
+  );
+}
+
+function ActiveSession() {
+  const { state, setState } = useApp();
+  const navigate = useNavigate();
+  const session = [...state.sessions].reverse().find(s => !s.completedAt);
+  const [idx, setIdx] = useState(0);
+  const [phase, setPhase] = useState("work"); // work | rest | done
+  const [remaining, setRemaining] = useState(0);
+  const timerRef = useRef(null);
+
+  const block = session?.blocks[idx];
+  const ex = block ? EXERCISES.find(e => e.id === block.exerciseId) : null;
+
+  useEffect(() => {
+    if (!session || !block) return;
+    const workSec = Math.round(block.workMin * 60);
+    const restSec = block.restSec;
+    const totalRounds = block.rounds;
+
+    let round = 1;
+    let phaseLocal = "work";
+    setPhase("work");
+    setRemaining(workSec);
+
+    clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => {
+      setRemaining(prev => {
+        if (prev > 1) return prev - 1;
+        // fin de cette phase
+        if (phaseLocal === "work") {
+          // compter calories minutes de travail
+          setState(s => {
+            const copy = [...s.sessions];
+            const i = copy.findIndex(x => x.id === session.id);
+            if (i >= 0) {
+              copy[i].totalMinutes += block.workMin;
+              copy[i].totalCalories += caloriesForExercise(ex, block.workMin);
+            }
+            return { ...s, sessions: copy };
+          });
+        }
+
+        // passer à la phase suivante
+        if (phaseLocal === "work") {
+          phaseLocal = "rest";
+          setPhase("rest");
+          return restSec || 1;
+        } else {
+          // fin d'un round
+          if (round < totalRounds) {
+            round += 1;
+            phaseLocal = "work";
+            setPhase("work");
+            return workSec;
+          } else {
+            // round terminé -> bloc suivant
+            if (idx < session.blocks.length - 1) {
+              setIdx(x => x + 1);
+              phaseLocal = "work";
+              setPhase("work");
+              return workSec;
+            } else {
+              clearInterval(timerRef.current);
+              setPhase("done");
+              // cloturer session
+              setState(s => {
+                const copy = [...s.sessions];
+                const i = copy.findIndex(x => x.id === session.id);
+                if (i >= 0) {
+                  copy[i].completedAt = new Date().toISOString();
+                  // stats par jour
+                  const key = formatDate(new Date());
+                  const plus = copy[i].totalCalories || 0;
+                  const stats = { ...s.stats };
+                  stats.caloriesByDay = { ...(stats.caloriesByDay||{}) };
+                  stats.caloriesByDay[key] = (stats.caloriesByDay[key]||0) + plus;
+                  return { ...s, sessions: copy, stats };
+                }
+                return s;
+              });
+              return 0;
+            }
+          }
+        }
+      });
+    }, 1000);
+
+    return () => clearInterval(timerRef.current);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id, idx]);
+
+  if (!session) return null;
+
+  if (phase === "done") return (
+    <Card className="bg-emerald-900/20 border-emerald-700">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-emerald-400"><CheckCircle2 className="w-5 h-5"/> Séance terminée</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-center justify-between text-sm">
+          <div>
+            <div className="font-semibold">{session.name}</div>
+            <div className="text-zinc-400">{session.blocks.length} exercices</div>
+          </div>
+          <div className="text-right">
+            <div>{Math.round(session.totalMinutes)} min</div>
+            <div className="text-yellow-400 font-semibold">{session.totalCalories} kcal</div>
+          </div>
+        </div>
+        <div className="mt-3 flex gap-2">
+          <Button onClick={()=>navigate('/calendar')} className="bg-yellow-500 text-black hover:bg-yellow-400"><CalendarIcon className="w-4 h-4 mr-1"/> Planifier une prochaine</Button>
+          <Button variant="outline" className="border-zinc-700" onClick={()=>navigate('/stats')}><BarChart2 className="w-4 h-4 mr-1"/> Voir mes stats</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+
+  return (
+    <Card className="bg-zinc-900/60 border-zinc-800">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><TimerIcon className="w-5 h-5 text-yellow-500"/> Séance en cours</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {block && ex ? (
+          <div className="grid md:grid-cols-3 gap-4 items-center">
+            <div className="md:col-span-2">
+              <div className="aspect-video rounded-xl overflow-hidden bg-zinc-800">
+                <img src={ex.media} alt={ex.name} className="w-full h-full object-cover"/>
+              </div>
+              <div className="mt-3">
+                <div className="text-lg font-semibold">{ex.name}</div>
+                <div className="text-sm text-zinc-400">Round {/**/} {""}{/* round affiché simplifié */}
+                  {" • "}Phase: <span className="font-medium text-yellow-400">{phase === "work" ? "Travail" : "Repos"}</span>
+                </div>
+              </div>
+            </div>
+            <div className="space-y-3">
+              <div className="text-center">
+                <div className="text-xs uppercase tracking-wide text-zinc-400">Temps restant</div>
+                <div className="text-5xl font-black tabular-nums">{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="bg-zinc-800/60 p-3 rounded-xl text-center">
+                  <div className="text-zinc-400">Kcal bloc</div>
+                  <div className="text-xl font-semibold">{caloriesForExercise(ex, block.workMin)}</div>
+                </div>
+                <div className="bg-zinc-800/60 p-3 rounded-xl text-center">
+                  <div className="text-zinc-400">Rounds</div>
+                  <div className="text-xl font-semibold">{block.rounds}</div>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="outline" className="border-zinc-700 w-full" onClick={()=>setIdx(i=>Math.max(0,i-1))}>Précédent</Button>
+                <Button className="bg-yellow-500 text-black hover:bg-yellow-400 w-full" onClick={()=>setIdx(i=>Math.min((session.blocks.length-1), i+1))}>Suivant</Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="text-zinc-400">Sélectionne ou démarre une séance.</div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CreateCustomWorkout() {
+  const { setState } = useApp();
+  const [name, setName] = useState("Séance personnalisée");
+  const [blocks, setBlocks] = useState([]);
+
+  const addBlock = () => setBlocks(b => [...b, { id: uid(), exerciseId: EXERCISES[0].id, workMin: 2, restSec: 30, rounds: 3 }]);
+  const save = () => {
+    setState(s => ({...s, customWorkouts: [...s.customWorkouts, { id: uid(), name, createdAt: new Date().toISOString(), blocks }]}));
+    setName("Séance personnalisée"); setBlocks([]);
+  };
+
+  return (
+    <Card className="bg-zinc-900/60 border-zinc-800">
+      <CardHeader>
+        <CardTitle>Créer une séance</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Input className="bg-zinc-900 border-zinc-800" value={name} onChange={e=>setName(e.target.value)} />
+        <div className="space-y-2">
+          {blocks.map((b, i) => (
+            <div key={b.id} className="p-3 bg-zinc-800/60 rounded-xl grid md:grid-cols-5 gap-2 items-center">
+              <Select value={b.exerciseId} onValueChange={(v)=>setBlocks(arr=>arr.map(x=>x.id===b.id?{...x,exerciseId:v}:x))}>
+                <SelectTrigger className="bg-zinc-900 border-zinc-800"><SelectValue placeholder="Exercice"/></SelectTrigger>
+                <SelectContent>
+                  {EXERCISES.map(ex => <SelectItem key={ex.id} value={ex.id}>{ex.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Input type="number" className="bg-zinc-900 border-zinc-800" value={b.workMin} onChange={e=>setBlocks(arr=>arr.map(x=>x.id===b.id?{...x,workMin:+e.target.value}:x))} placeholder="min travail" />
+              <Input type="number" className="bg-zinc-900 border-zinc-800" value={b.restSec} onChange={e=>setBlocks(arr=>arr.map(x=>x.id===b.id?{...x,restSec:+e.target.value}:x))} placeholder="sec repos" />
+              <Input type="number" className="bg-zinc-900 border-zinc-800" value={b.rounds} onChange={e=>setBlocks(arr=>arr.map(x=>x.id===b.id?{...x,rounds:+e.target.value}:x))} placeholder="rounds" />
+              <Button variant="outline" className="border-zinc-700" onClick={()=>setBlocks(arr=>arr.filter(x=>x.id!==b.id))}>Supprimer</Button>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" className="border-zinc-700" onClick={addBlock}>Ajouter un bloc</Button>
+          <Button className="bg-yellow-500 text-black hover:bg-yellow-400" onClick={save}><SaveIcon/> Enregistrer</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SaveIcon(){return <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="w-4 h-4 mr-1" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 21h10a2 2 0 0 0 2-2V7.5L16.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2z"/><path d="M7 3v6h8"/><path d="M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg>}
+
+function MyCustomWorkouts(){
+  const { state, setState } = useApp();
+  const start = (w) => setState(s => ({...s, sessions: [...s.sessions, { id: uid(), name: w.name, date: new Date().toISOString(), blocks: w.blocks, totalMinutes: 0, totalCalories: 0 }]}));
+  return (
+    <Card className="bg-zinc-900/60 border-zinc-800">
+      <CardHeader>
+        <CardTitle>Mes séances</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {state.customWorkouts.length===0 && <div className="text-sm text-zinc-400">Aucune séance personnalisée.</div>}
+        {state.customWorkouts.map(w => (
+          <div key={w.id} className="p-3 rounded-xl bg-zinc-800/60 flex items-center justify-between">
+            <div>
+              <div className="font-medium">{w.name}</div>
+              <div className="text-xs text-zinc-400">{w.blocks.length} exercices</div>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" className="border-zinc-700" onClick={()=>start(w)}><Play className="w-4 h-4 mr-1"/> Démarrer</Button>
+              <Button size="sm" variant="outline" className="border-red-700 text-red-300 hover:bg-red-900/20" onClick={()=>setState(s=>({...s, customWorkouts: s.customWorkouts.filter(x=>x.id!==w.id)}))}>Supprimer</Button>
+            </div>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+/********************** Stats ********************/
+function Stats() {
+  const { state, setState } = useApp();
+  const [weight, setWeight] = useState(state.profile.weightKg);
+
+  // --- Données poids ---
+  const weightData = useMemo(() => 
+    state.stats.weight.length 
+      ? state.stats.weight 
+      : Array.from({ length: 7 }).map((_, i) => ({
+          date: formatDate(new Date(Date.now() - (6 - i) * 86400000)),
+          kg: weight
+        }))
+  , [state.stats.weight, weight]);
+
+  // --- Données calories ---
+  const caloriesData = useMemo(() =>
+    state.stats.calories.length
+      ? state.stats.calories
+      : Array.from({ length: 7 }).map((_, i) => ({
+          date: formatDate(new Date(Date.now() - (6 - i) * 86400000)),
+          cal: 0
+        }))
+  , [state.stats.calories]);
+
+  // --- Données charges / répétitions ---
+  const performanceData = useMemo(() =>
+    state.stats.performance.length
+      ? state.stats.performance
+      : Array.from({ length: 7 }).map((_, i) => ({
+          date: formatDate(new Date(Date.now() - (6 - i) * 86400000)),
+          reps: 0,
+          load: 0
+        }))
+  , [state.stats.performance]);
+
+  // --- Ajouter un nouveau poids ---
+  const handleAddWeight = () => {
+    const entry = { date: formatDate(new Date()), kg: Number(weight) };
+    setState(prev => ({
+      ...prev,
+      profile: { ...prev.profile, weightKg: Number(weight) },
+      stats: { ...prev.stats, weight: [...prev.stats.weight, entry] }
+    }));
+  };
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold">Progression</h1>
+
+      {/* --- Poids --- */}
+      <Card>
+        <CardContent className="p-4">
+          <h2 className="font-semibold mb-2">Suivi du poids</h2>
+          <ResponsiveContainer width="100%" height={200}>
+            <LineChart data={weightData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" />
+              <YAxis domain={['dataMin - 2', 'dataMax + 2']} />
+              <Tooltip />
+              <Line type="monotone" dataKey="kg" stroke="#ef4444" strokeWidth={2} dot />
+            </LineChart>
+          </ResponsiveContainer>
+          <div className="mt-3 flex gap-2">
+            <input 
+              type="number" 
+              value={weight}
+              onChange={(e)=>setWeight(e.target.value)}
+              className="border rounded px-2 py-1 w-24"
+            />
+            <Button onClick={handleAddWeight}>Ajouter</Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* --- Calories --- */}
+      <Card>
+        <CardContent className="p-4">
+          <h2 className="font-semibold mb-2">Calories brûlées</h2>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={caloriesData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" />
+              <YAxis />
+              <Tooltip />
+              <Bar dataKey="cal" fill="#22c55e" />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      {/* --- Performances --- */}
+      <Card>
+        <CardContent className="p-4">
+          <h2 className="font-semibold mb-2">Répétitions & charges</h2>
+          <ResponsiveContainer width="100%" height={200}>
+            <LineChart data={performanceData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" />
+              <YAxis />
+              <Tooltip />
+              <Legend />
+              <Line type="monotone" dataKey="reps" stroke="#3b82f6" strokeWidth={2} />
+              <Line type="monotone" dataKey="load" stroke="#f59e0b" strokeWidth={2} />
+            </LineChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      {/* --- Objectifs --- */}
+      <Card>
+        <CardContent className="p-4">
+          <h2 className="font-semibold mb-2">Objectifs</h2>
+          <ul className="list-disc pl-6 space-y-1 text-sm">
+            <li>Objectif poids : {state.profile.objectives.weight || "non défini"} kg</li>
+            <li>Objectif calories hebdo : {state.profile.objectives.calories || "non défini"} kcal</li>
+            <li>Objectif séances/semaine : {state.profile.objectives.sessions || "non défini"}</li>
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+/********************** Calendrier ********************/
+function Calendar() {
+  const { state, setState } = useApp();
+  const [selectedDate, setSelectedDate] = useState(formatDate(new Date()));
+  const [session, setSession] = useState("");
+
+  const handleAddSession = () => {
+    if (!session) return;
+    const entry = { date: selectedDate, session };
+    setState(prev => ({
+      ...prev,
+      stats: { ...prev.stats, calendar: [...prev.stats.calendar, entry] }
+    }));
+    setSession("");
+  };
+
+  const sessionsByDate = useMemo(() => {
+    const map = {};
+    state.stats.calendar.forEach(e => {
+      map[e.date] = map[e.date] ? [...map[e.date], e.session] : [e.session];
+    });
+    return map;
+  }, [state.stats.calendar]);
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold">Calendrier</h1>
+
+      {/* Ajout séance */}
+      <Card>
+        <CardContent className="p-4 space-y-2">
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={e => setSelectedDate(e.target.value)}
+            className="border rounded px-2 py-1"
+          />
+          <input
+            type="text"
+            value={session}
+            onChange={e => setSession(e.target.value)}
+            placeholder="Nom de la séance"
+            className="border rounded px-2 py-1 w-full"
+          />
+          <Button onClick={handleAddSession}>Ajouter</Button>
+        </CardContent>
+      </Card>
+
+      {/* Liste par date */}
+      <Card>
+        <CardContent className="p-4">
+          <h2 className="font-semibold mb-2">Séances planifiées</h2>
+          <ul className="space-y-2">
+            {Object.entries(sessionsByDate).map(([date, list]) => (
+              <li key={date} className="border rounded p-2">
+                <span className="font-medium">{date}</span>
+                <ul className="pl-4 list-disc">
+                  {list.map((s, i) => <li key={i}>{s}</li>)}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+/********************** Nutrition ********************/
+function Nutrition() {
+  const { state, setState } = useApp();
+  const [meal, setMeal] = useState("");
+  const [calories, setCalories] = useState(0);
+
+  const today = formatDate(new Date());
+  const todayMeals = state.stats.nutrition.filter(m => m.date === today);
+
+  const handleAddMeal = () => {
+    if (!meal || !calories) return;
+    const entry = { date: today, meal, calories: Number(calories) };
+    setState(prev => ({
+      ...prev,
+      stats: { ...prev.stats, nutrition: [...prev.stats.nutrition, entry] }
+    }));
+    setMeal("");
+    setCalories(0);
+  };
+
+  const totalCalories = todayMeals.reduce((sum, m) => sum + m.calories, 0);
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold">Nutrition</h1>
+
+      {/* Ajout repas */}
+      <Card>
+        <CardContent className="p-4 space-y-2">
+          <input
+            type="text"
+            value={meal}
+            onChange={e => setMeal(e.target.value)}
+            placeholder="Nom du repas"
+            className="border rounded px-2 py-1 w-full"
+          />
+          <input
+            type="number"
+            value={calories}
+            onChange={e => setCalories(e.target.value)}
+            placeholder="Calories"
+            className="border rounded px-2 py-1 w-full"
+          />
+          <Button onClick={handleAddMeal}>Ajouter</Button>
+        </CardContent>
+      </Card>
+
+      {/* Journal du jour */}
+      <Card>
+        <CardContent className="p-4">
+          <h2 className="font-semibold mb-2">Journal du {today}</h2>
+          <ul className="list-disc pl-6 space-y-1">
+            {todayMeals.map((m, i) => (
+              <li key={i}>{m.meal} — {m.calories} kcal</li>
+            ))}
+          </ul>
+          <p className="mt-2 font-medium">Total : {totalCalories} kcal</p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+/********************** Comparaisons ********************/
+function Comparisons() {
+  const { state } = useApp();
+
+  // Dernière valeur et il y a 7j / 30j
+  const compare = (data, key) => {
+    if (!data.length) return null;
+    const last = data[data.length - 1][key];
+    const weekAgo = data.find(d => d.date === formatDate(new Date(Date.now() - 7*86400000)))?.[key];
+    const monthAgo = data.find(d => d.date === formatDate(new Date(Date.now() - 30*86400000)))?.[key];
+    return {
+      last,
+      week: weekAgo ? last - weekAgo : null,
+      month: monthAgo ? last - monthAgo : null
+    };
+  };
+
+  const weightStats = compare(state.stats.weight, "kg");
+  const calStats = compare(state.stats.calories, "cal");
+
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <h2 className="font-semibold mb-2">Comparaisons</h2>
+        <ul className="list-disc pl-6 text-sm space-y-1">
+          {weightStats && (
+            <li>Poids : {weightStats.last} kg 
+              {weightStats.week !== null && ` (Semaine: ${weightStats.week > 0 ? "+" : ""}${weightStats.week})`}
+              {weightStats.month !== null && ` (Mois: ${weightStats.month > 0 ? "+" : ""}${weightStats.month})`}
+            </li>
+          )}
+          {calStats && (
+            <li>Calories journalières : {calStats.last} kcal 
+              {calStats.week !== null && ` (Semaine: ${calStats.week > 0 ? "+" : ""}${calStats.week})`}
+              {calStats.month !== null && ` (Mois: ${calStats.month > 0 ? "+" : ""}${calStats.month})`}
+            </li>
+          )}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
